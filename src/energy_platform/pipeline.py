@@ -64,6 +64,14 @@ def load_or_fetch_raw(dataset, day):
     # check local raw cache
     path = get_raw_path(dataset, area, day)
 
+    # detect incomplete raw snapshots
+    metadata_path = path.with_suffix(".metadata.json")
+
+    if not path.exists() and metadata_path.exists():
+        raise RuntimeError(
+            f"Incomplete raw snapshot: {metadata_path}"
+        )
+
     if path.exists():
         payload, _ = load_raw(dataset, area, day)
         return payload, "cache"

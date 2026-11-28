@@ -1,5 +1,6 @@
-
 import json
+import os
+import tempfile
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,34 +16,101 @@ def get_raw_path(dataset, area, day):
     return RAW_DIR / dataset / f"{area}_{day}.json"
 
 
+def _write_json_temp(target, content):
+    # write complete temporary file
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=f".{target.stem}-",
+            suffix=".tmp",
+            delete=False,
+        ) as temp:
+            temp_path = Path(temp.name)
+
+            json.dump(
+                content,
+                temp,
+                ensure_ascii=False,
+                indent=2,
+            )
+
+            # flush data to disk
+            temp.flush()
+            os.fsync(temp.fileno())
+
+    except Exception:
+        # remove incomplete temporary file
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        raise
+
+    return temp_path
+
+
 def save_raw(dataset, area, day, payload, source_url):
-    path = get_raw_path(dataset, area, day)
+    # prepare file paths
+    raw_path = get_raw_path(dataset, area, day)
+    metadata_path = raw_path.with_suffix(".metadata.json")
 
-    # create directories
-    path.parent.mkdir(parents=True, exist_ok=True)
+    raw_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # save complete json
-    with path.open("x", encoding="utf-8") as file:
-        json.dump(payload, file, indent=2, ensure_ascii=False)
+    # never overwrite existing snapshots
+    if raw_path.exists() or metadata_path.exists():
+        raise FileExistsError(
+            f"Raw snapshot already exists or is incomplete: {raw_path}"
+        )
 
-    # create download metadata
+    # prepare metadata
     metadata = {
         "dataset": dataset,
         "area": area,
         "day": day,
         "source_url": source_url,
-        "downloaded_at_utc": datetime.now(timezone.utc).isoformat(),
+        "downloaded_at_utc": datetime.now(
+            timezone.utc
+        ).isoformat(),
         "api_generated_at": payload.get("generated_at"),
-        "schema_version": payload.get("schema_version")
+        "schema_version": payload.get("schema_version"),
     }
 
-    metadata_path = path.with_suffix(".metadata.json")
+    raw_temp = None
+    metadata_temp = None
+    metadata_published = False
 
-    # save metadata
-    with metadata_path.open("x", encoding="utf-8") as file:
-        json.dump(metadata, file, indent=2, ensure_ascii=False)
+    try:
+        # write both temporary files
+        raw_temp = _write_json_temp(raw_path, payload)
+        metadata_temp = _write_json_temp(
+            metadata_path, metadata
+        )
 
-    return path
+        # publish metadata first
+        os.link(metadata_temp, metadata_path)
+        metadata_published = True
+
+        # publish raw json last
+        os.link(raw_temp, raw_path)
+
+    except Exception:
+        # clean metadata if raw was not published
+        if metadata_published and not raw_path.exists():
+            metadata_path.unlink(missing_ok=True)
+        raise
+
+    finally:
+        # remove temporary filenames
+        if raw_temp is not None:
+            raw_temp.unlink(missing_ok=True)
+
+        if metadata_temp is not None:
+            metadata_temp.unlink(missing_ok=True)
+
+    return raw_path
+
 
 def load_raw(dataset, area, day):
     path = get_raw_path(dataset, area, day)

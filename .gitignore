@@ -20,3 +20,6 @@ data/raw/
 
 # Python package metadata
 *.egg-info/
+
+# runtime logs
+logs/
