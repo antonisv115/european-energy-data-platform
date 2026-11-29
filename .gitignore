@@ -23,3 +23,8 @@ data/raw/
 
 # runtime logs
 logs/
+
+# dbeaver project files
+sql/.project
+sql/.dbeaver/
+sql/Scripts/
