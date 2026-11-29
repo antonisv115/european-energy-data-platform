@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "european-energy-data-platform"
-version = "0.1.0"
-description = "An ETL pipeline for European electricity data"
+version = "1.0.0"
+description = "A Python ETL pipeline for electricity market data and PostgreSQL analytics"
 requires-python = ">=3.13"
 
 dependencies = [
